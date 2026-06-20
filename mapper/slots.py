@@ -14,7 +14,123 @@ See `data/eval_questions.jsonl` for the gold (question_text, shape, slots)
 triples used by the autograder.
 """
 
+import re
+
 from .shapes import ShapeId
+
+
+CUISINES = [
+    "World",
+    "Asian",
+    "European",
+    "Americas",
+    "Chinese",
+    "Japanese",
+    "Indian",
+    "Thai",
+    "Sichuan",
+    "Italian",
+    "French",
+    "Spanish",
+    "Tuscan",
+    "Sicilian",
+    "Mexican",
+    "NorthAmerican",
+]
+
+INGREDIENTS = [
+    "ginger",
+    "garlic",
+    "basil",
+    "orange",
+    "turkey",
+    "sage",
+    "salt",
+    "pepper",
+    "peppercorn",
+    "szechuan peppercorn",
+    "chili",
+    "tomato",
+    "onion",
+    "scallion",
+    "soy sauce",
+    "rice",
+    "rice noodles",
+    "wheat noodles",
+    "egg",
+    "chicken",
+    "beef",
+    "pork",
+    "tofu",
+    "shrimp",
+    "fish",
+    "lemon",
+    "lime",
+    "cilantro",
+    "parsley",
+    "thyme",
+    "rosemary",
+    "oregano",
+    "flour",
+    "butter",
+    "cheese",
+    "cream",
+    "milk",
+    "olive oil",
+    "sesame oil",
+    "vinegar",
+]
+
+AUTHORS = [
+    "Maria Rossi",
+    "Giovanni Ferri",
+    "Chen Wei",
+    "Li Mei",
+    "Hiro Tanaka",
+    "Priya Sharma",
+    "Somchai Phan",
+    "Pierre Dubois",
+    "Carmen Lopez",
+    "Diego Hernandez",
+    "Basil Roy",
+    "Sage Lindholm",
+]
+
+TECHNIQUES = [
+    "wok",
+    "braise",
+    "saute",
+    "roast",
+    "grill",
+    "steam",
+    "fry",
+    "bake",
+    "boil",
+    "simmer",
+    "smoke",
+    "poach",
+]
+
+
+def _term_pattern(term: str) -> str:
+    return r"(?<!\w)" + re.escape(term.lower()).replace(r"\ ", r"\s+") + r"(?!\w)"
+
+
+def _find_vocab(question: str, vocab: list[str]) -> str | None:
+    text = question.lower()
+    for term in sorted(vocab, key=len, reverse=True):
+        if re.search(_term_pattern(term), text):
+            return term
+    return None
+
+
+def _find_ingredient_with_cue(question: str, start: int = 0) -> str | None:
+    text = question.lower()[start:]
+    for ingredient in sorted(INGREDIENTS, key=len, reverse=True):
+        pattern = r"(?:\buse\b|\buses\b|\busing\b|\bwith\b)\s+" + _term_pattern(ingredient)
+        if re.search(pattern, text):
+            return ingredient
+    return None
 
 
 def extract_slots(question: str, shape: ShapeId) -> dict:
@@ -40,12 +156,34 @@ def extract_slots(question: str, shape: ShapeId) -> dict:
     'italian'; 'ginger' not 'Ginger'). Match against the schema vocabulary
     rather than echoing the surface form of the question.
     """
-    # TODO (slot extraction):
-    # 1. For the given shape, list the parameter names you need to fill.
-    # 2. For each parameter, use a vocabulary list or a regex over the
-    #    question text to extract the value in canonical form.
-    # 3. Return the dict.
-    raise NotImplementedError(
-        "extract_slots is not yet implemented — see the Integration Guide "
-        "Slot Extraction section."
-    )
+    if shape == ShapeId.Q1:
+        return {"ingredient": _find_ingredient_with_cue(question)}
+    if shape == ShapeId.Q2:
+        return {"author": _find_vocab(question, AUTHORS)}
+    if shape in (ShapeId.Q3, ShapeId.Q4, ShapeId.Q9, ShapeId.Q11, ShapeId.Q12):
+        return {"cuisine": _find_vocab(question, CUISINES)}
+    if shape in (ShapeId.Q5, ShapeId.Q6):
+        return {
+            "cuisine": _find_vocab(question, CUISINES),
+            "ingredient": _find_ingredient_with_cue(question),
+        }
+    if shape == ShapeId.Q7:
+        return {"technique": _find_vocab(question, TECHNIQUES)}
+    if shape == ShapeId.Q8:
+        return {
+            "author": _find_vocab(question, AUTHORS),
+            "ingredient": _find_ingredient_with_cue(question),
+        }
+    if shape == ShapeId.Q10:
+        match = re.search(r"\bunder\s+(\d+)\s*minutes\b", question.lower())
+        return {"max_minutes": int(match.group(1)) if match else None}
+    if shape == ShapeId.Q13:
+        return {"ingredient": _find_ingredient_with_cue(question)}
+    if shape == ShapeId.Q14:
+        parts = re.split(r"\b(?:but not|without)\b", question, maxsplit=1, flags=re.IGNORECASE)
+        include = _find_ingredient_with_cue(parts[0])
+        exclude = _find_vocab(parts[1], INGREDIENTS) if len(parts) > 1 else None
+        return {"ingredient": include, "exclude_ingredient": exclude}
+    if shape == ShapeId.Q15:
+        return {"technique": _find_vocab(question, TECHNIQUES)}
+    raise ValueError(f"Unknown shape: {shape}")
